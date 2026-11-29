@@ -1,5 +1,8 @@
 # kytea-rs
 
+[![crates.io](https://img.shields.io/crates/v/kytea-rs.svg)](https://crates.io/crates/kytea-rs)
+[![docs.rs](https://img.shields.io/docsrs/kytea-rs.svg)](https://docs.rs/kytea-rs)
+
 This project originally started as the Rust port of [KyTea](https://github.com/neubig/kytea).
 
 # Usage
