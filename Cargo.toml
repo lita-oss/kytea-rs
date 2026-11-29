@@ -1,6 +1,6 @@
 [package]
 name = "kytea-rs"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Japanese word segmentation, tagging, and model training"
 license = "Apache-2.0 AND BSD-3-Clause"
