@@ -1,0 +1,25 @@
+[package]
+name = "kytea-rs"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 AND BSD-3-Clause"
+autobins = false
+exclude = ["/data/*"]
+
+[features]
+default = []
+unquantized = []
+
+[[bin]]
+name = "kytea"
+path = "src/bin/kytea.rs"
+
+[[bin]]
+name = "train-kytea"
+path = "src/bin/train_kytea.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
