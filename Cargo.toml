@@ -2,9 +2,14 @@
 name = "kytea-rs"
 version = "0.1.0"
 edition = "2024"
+description = "Japanese word segmentation, tagging, and model training"
 license = "Apache-2.0 AND BSD-3-Clause"
+repository = "https://github.com/lita-oss/kytea-rs"
+readme = "README.md"
+keywords = ["japanese", "nlp", "segmentation", "tokenization", "kytea"]
+categories = ["text-processing"]
 autobins = false
-exclude = ["/data/*"]
+exclude = ["/.github/", "/data/", "/dist-workspace.toml"]
 
 [features]
 default = []
@@ -23,3 +28,9 @@ unsafe_code = "forbid"
 
 [dependencies]
 clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
+strip = "symbols"
