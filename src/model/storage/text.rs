@@ -932,16 +932,20 @@ mod tests {
         let mut strings = StringUtil::new(Encoding::Utf8);
         let mut line = Vec::new();
         let model = read_language(&mut input, &mut strings, &mut line)?.unwrap();
-        let a = [strings.map_char(b"a")?];
-        let b = [strings.map_char(b"b")?];
 
-        assert_eq!(model.score(&a), LogProbability::new(-2.0));
-        assert_eq!(model.score_single(&a, 0), LogProbability::new(-2.0));
-        assert_eq!(model.score_single(&a, 1), LogProbability::new(-3.25));
-        assert_eq!(
-            model.score_single(&b, 0),
-            LogProbability::new(-2.0 + 0.25_f64.ln()),
-        );
+        #[cfg(feature = "predict")]
+        {
+            let a = [strings.map_char(b"a")?];
+            let b = [strings.map_char(b"b")?];
+
+            assert_eq!(model.score(&a), LogProbability::new(-2.0));
+            assert_eq!(model.score_single(&a, 0), LogProbability::new(-2.0));
+            assert_eq!(model.score_single(&a, 1), LogProbability::new(-3.25));
+            assert_eq!(
+                model.score_single(&b, 0),
+                LogProbability::new(-2.0 + 0.25_f64.ln()),
+            );
+        }
 
         let mut output = Vec::new();
         write_language(&mut output, &mut strings, Some(&model))?;

@@ -2,7 +2,9 @@ use super::{LanguageModelOrder, LogProbability, VocabularySize};
 
 use crate::{CharacterId, Text};
 
+#[cfg(feature = "train")]
 use std::collections::BTreeMap;
+#[cfg(feature = "predict")]
 use std::iter::repeat_n;
 use std::ops::Range;
 
@@ -102,6 +104,7 @@ impl LanguageModel {
     }
 
     /// Replaces the n-gram probabilities with estimates from the given words.
+    #[cfg(feature = "train")]
     pub fn train(&mut self, corpus: &[impl AsRef<[CharacterId]>]) {
         #[derive(Default)]
         struct Counts {
@@ -207,7 +210,10 @@ impl LanguageModel {
             self.push_ngram(key, probability, fallback);
         }
     }
+}
 
+#[cfg(feature = "predict")]
+impl LanguageModel {
     fn lookup(&self, text: &[CharacterId], padding: usize, at_end: bool) -> Option<&Ngram> {
         let index = self
             .ngrams
@@ -314,10 +320,11 @@ impl LanguageModel {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(feature = "train", feature = "predict")))]
 mod tests {
     use super::*;
 
+    #[cfg(feature = "predict")]
     #[test]
     fn word_score_includes_the_uniform_fallback_for_unseen_characters() {
         let mut model = LanguageModel::new(LanguageModelOrder::new(1));
@@ -335,12 +342,14 @@ mod tests {
         assert_eq!(individual, expected);
     }
 
+    #[cfg(feature = "train")]
     #[test]
     fn training_learns_end_of_word_probabilities() {
         let mut model = LanguageModel::new(LanguageModelOrder::new(2));
         let word = [CharacterId::new(1), CharacterId::new(2)];
         model.train(&[word]);
 
+        #[cfg(feature = "predict")]
         assert_eq!(model.score_single(&word, word.len()).get(), 0.5_f64.ln(),);
         let final_bigram = [word[1], CharacterId::NULL];
         assert!(

@@ -58,6 +58,7 @@ impl TagText {
         }
     }
 
+    #[cfg(feature = "predict")]
     pub(crate) fn reverse(&mut self) {
         match &mut self.0 {
             Storage::Inline { ids, len } => {

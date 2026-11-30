@@ -184,6 +184,7 @@ impl Config {
         self.tag && self.tag_levels.get(level).copied().unwrap_or(true)
     }
 
+    #[cfg(feature = "predict")]
     pub(crate) fn tag_levels(&self) -> &[bool] {
         &self.tag_levels
     }

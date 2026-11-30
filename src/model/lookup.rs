@@ -1,8 +1,10 @@
-use super::{
-    Dictionary, DictionaryCount, DictionaryId, FeatureScore, FeatureWeight, ModelEntry, TagIndex,
-};
+use super::{Dictionary, FeatureWeight};
+#[cfg(feature = "predict")]
+use super::{DictionaryCount, DictionaryId, FeatureScore, ModelEntry, TagIndex};
 
-use crate::{CharacterId, DictionaryOrder, NgramOrder, NgramWindow};
+use crate::CharacterId;
+#[cfg(feature = "predict")]
+use crate::{DictionaryOrder, NgramOrder, NgramWindow};
 
 use std::ops::Range;
 
@@ -60,6 +62,7 @@ pub struct FeatureLookup {
     pub tag_unknown_weights: Vec<FeatureWeight>,
 }
 
+#[cfg(feature = "predict")]
 impl FeatureLookup {
     pub fn add_ngram_scores(
         dict: Option<&WeightDictionary>,

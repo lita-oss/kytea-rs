@@ -1,23 +1,35 @@
+#[cfg(feature = "train")]
 mod features;
+#[cfg(feature = "predict")]
 mod tokenizer;
+#[cfg(feature = "predict")]
 use tokenizer::Scratch;
+#[cfg(feature = "predict")]
 pub use tokenizer::Tokenizer;
+#[cfg(feature = "train")]
 mod train;
+#[cfg(any(feature = "train", feature = "predict"))]
 mod unknown;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "predict"))]
 mod tests;
 
-use crate::corpus::{CorpusFormat, CorpusOptions};
+#[cfg(any(feature = "train", feature = "predict"))]
+use crate::CharacterId;
+#[cfg(any(feature = "train", feature = "predict"))]
+use crate::corpus::CorpusOptions;
 use crate::model::{
-    Classifier, Dictionary, DictionaryCount, DictionaryId, DictionaryMask, LanguageModel,
-    ModelData, ModelEntry, ProbEntry, TagIndex,
+    Classifier, Dictionary, DictionaryCount, LanguageModel, ModelData, ModelEntry, ProbEntry,
 };
+#[cfg(any(feature = "train", feature = "predict"))]
+use crate::model::{DictionaryId, DictionaryMask, TagIndex};
 use crate::{
-    CharacterId, Config, DebugLevel, ModelFormat, Sentence, StringUtil, TagLevel, Text, Word,
-    invalid_data,
+    Config, DebugLevel, ModelFormat, NgramWindow, StringUtil, TagLevel, Text, invalid_data,
 };
+#[cfg(feature = "predict")]
+use crate::{CorpusFormat, Sentence, Word};
 
+#[cfg(feature = "predict")]
 use std::cmp::Ordering;
 
 use std::fs::File;
@@ -68,6 +80,7 @@ impl KyTea {
     ///
     /// A loaded model's character table is shared with the tokenizer. Characters
     /// added during analysis are recorded in the tokenizer's own table.
+    #[cfg(feature = "predict")]
     pub fn tokenizer(&self) -> Tokenizer<'_> {
         Tokenizer::new(&self.config, &self.data, self.strings.clone())
     }
@@ -145,7 +158,7 @@ impl KyTea {
                 }
             }
         }
-        train::feature_prefixes(&config, &mut strings)?;
+        feature_prefixes(&config, &mut strings)?;
         strings.freeze();
         (self.config, self.strings, self.data) = (config, strings, data);
         Ok(())
@@ -192,6 +205,7 @@ impl KyTea {
     /// Encode the sentence with [`KyTea::strings()`]. When word segmentation
     /// is disabled, populate its words first. For repeated analysis, a
     /// [`Tokenizer`] reuses its analysis buffers across sentences.
+    #[cfg(feature = "predict")]
     pub fn analyze_sentence(&mut self, sentence: &mut Sentence) -> io::Result<()> {
         tokenizer::analyze_sentence(
             &self.config,
@@ -203,6 +217,7 @@ impl KyTea {
     }
 
     /// Calculates uncertain word boundaries and updates the sentence's words.
+    #[cfg(feature = "predict")]
     pub fn segment(&mut self, sentence: &mut Sentence) -> io::Result<()> {
         let mut scratch = Scratch::default();
         scratch.prepare_types(&mut self.strings, sentence)?;
@@ -216,6 +231,7 @@ impl KyTea {
     }
 
     /// Assigns candidates for the given zero-based tag level.
+    #[cfg(feature = "predict")]
     pub fn tag(&mut self, sentence: &mut Sentence, level: TagLevel) -> io::Result<()> {
         let mut scratch = Scratch::default();
         scratch.prepare_types(&mut self.strings, sentence)?;
@@ -230,6 +246,7 @@ impl KyTea {
     }
 
     /// Estimates candidates for one word using the subword model at this tag level.
+    #[cfg(feature = "predict")]
     pub fn estimate_unknown(&mut self, word: &mut Word, level: TagLevel) -> io::Result<()> {
         unknown::estimate(
             &self.config,
@@ -245,6 +262,7 @@ impl KyTea {
     ///
     /// The first two positional arguments select input and output files. The
     /// defaults are standard input and standard output.
+    #[cfg(feature = "predict")]
     pub fn analyze(&mut self) -> io::Result<()> {
         if matches!(
             self.config.input_format,
@@ -311,6 +329,7 @@ impl KyTea {
     }
 
     /// Analyzes a corpus with the loaded model and explicitly selected formats.
+    #[cfg(feature = "predict")]
     pub fn analyze_corpus<R: BufRead, W: Write>(
         &mut self,
         input: &mut R,
@@ -369,12 +388,36 @@ impl KyTea {
     }
 }
 
+fn feature_prefixes(
+    config: &Config,
+    strings: &mut StringUtil,
+) -> io::Result<(Vec<Text>, Vec<Text>)> {
+    fn prefixes(
+        strings: &mut StringUtil,
+        name: char,
+        window: NgramWindow,
+    ) -> io::Result<Vec<Text>> {
+        let window = i16::from(window.get());
+        // A byte-sized window keeps its signed endpoints within i16.
+        (1 - window..=window)
+            .map(|offset| strings.encode(format!("{name}{offset}").as_bytes()))
+            .collect()
+    }
+
+    Ok((
+        prefixes(strings, 'X', config.char_window)?,
+        prefixes(strings, 'T', config.type_window)?,
+    ))
+}
+
+#[cfg(feature = "predict")]
 fn descending_score(a: f64, b: f64) -> Ordering {
     a.is_nan()
         .cmp(&b.is_nan())
         .then_with(|| b.partial_cmp(&a).unwrap_or(Ordering::Equal))
 }
 
+#[cfg(any(feature = "train", feature = "predict"))]
 fn dictionary_tags<'a>(
     dictionary: Option<&'a Dictionary<ModelEntry>>,
     word: &[CharacterId],
@@ -398,10 +441,12 @@ fn dictionary_tags<'a>(
         })
 }
 
+#[cfg(any(feature = "train", feature = "predict"))]
 fn tag_count(config: &Config) -> usize {
     usize::try_from(config.num_tags.get()).unwrap_or(0)
 }
 
+#[cfg(any(feature = "train", feature = "predict"))]
 fn corpus_options(config: &Config) -> CorpusOptions<'_> {
     CorpusOptions {
         word_bound: &config.word_boundary,

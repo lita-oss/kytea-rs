@@ -1,20 +1,32 @@
+#![cfg(any(feature = "train", feature = "predict"))]
+
+#[cfg(feature = "predict")]
 use std::env;
+#[cfg(feature = "predict")]
 use std::fs;
 use std::io;
+#[cfg(feature = "predict")]
 use std::path::PathBuf;
-use std::process::{self, Command};
+#[cfg(feature = "predict")]
+use std::process;
+use std::process::Command;
 
+#[cfg(feature = "predict")]
 const KYTEA: &str = env!("CARGO_BIN_EXE_kytea");
+#[cfg(feature = "train")]
 const TRAIN_KYTEA: &str = env!("CARGO_BIN_EXE_train-kytea");
 
+#[cfg(all(feature = "train", feature = "predict"))]
 const TRAINING: &str = concat!(
     "猫/名詞 が/助詞 好き/形状詞\n",
     "私/代名詞 は/助詞 猫/名詞 が/助詞 好き/形状詞\n",
     "猫/名詞 が/助詞 見える/動詞\n",
 );
 
+#[cfg(feature = "predict")]
 struct Scratch(PathBuf);
 
+#[cfg(feature = "predict")]
 impl Scratch {
     fn new(case: &str) -> io::Result<Self> {
         let path = env::temp_dir().join(format!(
@@ -27,6 +39,7 @@ impl Scratch {
     }
 }
 
+#[cfg(feature = "predict")]
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
@@ -36,7 +49,9 @@ impl Drop for Scratch {
 #[test]
 fn displays_help_and_version_with_short_and_long_options() -> io::Result<()> {
     for (binary, name, option) in [
+        #[cfg(feature = "predict")]
         (KYTEA, "kytea", "-i, --input-format"),
+        #[cfg(feature = "train")]
         (TRAIN_KYTEA, "train-kytea", "-f, --full"),
     ] {
         for flag in ["-h", "--help"] {
@@ -59,6 +74,7 @@ fn displays_help_and_version_with_short_and_long_options() -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "predict")]
 #[test]
 fn rejects_legacy_single_dash_long_option() -> io::Result<()> {
     let output = Command::new(KYTEA).arg("-nows").output()?;
@@ -69,6 +85,7 @@ fn rejects_legacy_single_dash_long_option() -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "train")]
 #[test]
 fn rejects_out_of_range_unsigned_training_options() -> io::Result<()> {
     for (option, value) in [
@@ -88,6 +105,7 @@ fn rejects_out_of_range_unsigned_training_options() -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(all(feature = "train", feature = "predict"))]
 #[test]
 fn trains_and_analyzes_with_short_and_long_options() -> io::Result<()> {
     let directory = Scratch::new("valid")?;
@@ -171,7 +189,12 @@ fn trains_and_analyzes_with_short_and_long_options() -> io::Result<()> {
 
 #[test]
 fn rejects_explicit_legacy_encoding_options() -> io::Result<()> {
-    for binary in [KYTEA, TRAIN_KYTEA] {
+    for binary in [
+        #[cfg(feature = "predict")]
+        KYTEA,
+        #[cfg(feature = "train")]
+        TRAIN_KYTEA,
+    ] {
         for (flag, name, encoding) in [
             ("-e", "sjis", "Shift_JIS"),
             ("--encoding", "SHIFT_JIS", "Shift_JIS"),
@@ -193,6 +216,7 @@ fn rejects_explicit_legacy_encoding_options() -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "predict")]
 #[test]
 fn rejects_non_utf8_model_headers_before_reading_payload() -> io::Result<()> {
     let directory = Scratch::new("model-encoding")?;
@@ -220,6 +244,7 @@ fn rejects_non_utf8_model_headers_before_reading_payload() -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(all(feature = "train", feature = "predict"))]
 #[test]
 fn rejects_legacy_corpus_bytes_in_training_and_analysis() -> io::Result<()> {
     let directory = Scratch::new("corpus-encoding")?;

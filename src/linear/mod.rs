@@ -1,9 +1,13 @@
-//! Sparse linear classification using KyTea's bundled LIBLINEAR algorithms.
+//! Sparse linear models using KyTea's bundled LIBLINEAR algorithms.
 
+#[cfg(feature = "train")]
 mod blas;
+#[cfg(feature = "train")]
 mod dual;
 mod model_io;
+#[cfg(feature = "train")]
 mod primal;
+#[cfg(feature = "train")]
 mod tron;
 
 mod types;
@@ -15,7 +19,9 @@ pub use types::{
 use crate::ClassLabel;
 
 use std::fmt;
-use std::io::{self, Cursor, Write as _};
+#[cfg(feature = "train")]
+use std::io;
+use std::io::{Cursor, Write as _};
 use std::num::NonZeroUsize;
 use std::str;
 
@@ -35,12 +41,14 @@ pub struct Feature {
     pub value: FeatureValue,
 }
 
+#[cfg(any(feature = "train", feature = "predict"))]
 impl Feature {
     fn slot(self) -> usize {
         (self.index.get() as usize).wrapping_sub(1)
     }
 }
 
+#[cfg(feature = "train")]
 #[derive(Debug)]
 pub struct Problem<'a, Row = Vec<Feature>> {
     /// Includes the last, appended bias feature when the bias is nonnegative.
@@ -50,14 +58,17 @@ pub struct Problem<'a, Row = Vec<Feature>> {
     pub bias: Bias,
 }
 
+#[cfg(feature = "train")]
 impl<Row> Copy for Problem<'_, Row> {}
 
+#[cfg(feature = "train")]
 impl<Row> Clone for Problem<'_, Row> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
+#[cfg(feature = "train")]
 #[derive(Clone, Copy, Debug)]
 pub struct Parameters<'a> {
     pub solver: Solver,
@@ -75,6 +86,7 @@ pub struct Model {
     pub solver: Solver,
 }
 
+#[cfg(feature = "train")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     InvalidTolerance,
@@ -88,6 +100,7 @@ pub enum Error {
     InvalidFoldCount,
 }
 
+#[cfg(feature = "train")]
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
@@ -106,21 +119,25 @@ impl fmt::Display for Error {
     }
 }
 
+#[cfg(feature = "train")]
 impl std::error::Error for Error {}
 
 /// Supplies the GNU C Library's additive random sequence for upstream training.
+#[cfg(feature = "train")]
 #[derive(Clone, Debug)]
 pub struct Random {
     state: [u32; 31],
     next: usize,
 }
 
+#[cfg(feature = "train")]
 impl Default for Random {
     fn default() -> Self {
         Self::new(RandomSeed::new(1))
     }
 }
 
+#[cfg(feature = "train")]
 impl Random {
     pub fn new(seed: RandomSeed) -> Self {
         let seed = seed.get();
@@ -163,6 +180,7 @@ impl Random {
     }
 }
 
+#[cfg(feature = "train")]
 fn print_training_output(args: fmt::Arguments<'_>) {
     let mut stdout = io::stdout().lock();
     let _ = stdout.write_fmt(args).and_then(|()| stdout.flush());
@@ -181,12 +199,14 @@ fn format_to_buffer<'a>(
     str::from_utf8(written).map_err(|_| fmt::Error)
 }
 
+#[cfg(feature = "train")]
 #[derive(Clone, Copy)]
 struct Example<'a> {
     label: ClassLabel,
     features: &'a [Feature],
 }
 
+#[cfg(feature = "train")]
 impl Example<'_> {
     fn cost(self, positive: f64, negative: f64) -> f64 {
         if self.label.get() > 0 {
@@ -197,14 +217,17 @@ impl Example<'_> {
     }
 }
 
+#[cfg(feature = "train")]
 fn c_min(lhs: f64, rhs: f64) -> f64 {
     if lhs < rhs { lhs } else { rhs }
 }
 
+#[cfg(feature = "train")]
 fn c_max(lhs: f64, rhs: f64) -> f64 {
     if lhs > rhs { lhs } else { rhs }
 }
 
+#[cfg(feature = "train")]
 fn sparse_dot(features: &[Feature], weights: &[f64]) -> f64 {
     features.iter().fold(0.0, |sum, feature| {
         // Training validates every one-based feature index against the weight count.
@@ -212,6 +235,7 @@ fn sparse_dot(features: &[Feature], weights: &[f64]) -> f64 {
     })
 }
 
+#[cfg(feature = "train")]
 fn add_sparse(weights: &mut [f64], scale: f64, features: &[Feature]) {
     for feature in features {
         // Training validates every one-based feature index against the weight count.
@@ -219,6 +243,7 @@ fn add_sparse(weights: &mut [f64], scale: f64, features: &[Feature]) {
     }
 }
 
+#[cfg(feature = "train")]
 pub fn check_parameters(parameters: &Parameters<'_>) -> Result<(), Error> {
     let tolerance = parameters.tolerance.get();
     if !tolerance.is_finite() || tolerance <= 0.0 {
@@ -234,6 +259,7 @@ pub fn check_parameters(parameters: &Parameters<'_>) -> Result<(), Error> {
     Ok(())
 }
 
+#[cfg(feature = "train")]
 fn validate_problem(problem: &Problem<'_, impl AsRef<[Feature]>>) -> Result<usize, Error> {
     if problem.examples.len() != problem.labels.len() {
         return Err(Error::MismatchedProblem);
@@ -255,6 +281,7 @@ fn validate_problem(problem: &Problem<'_, impl AsRef<[Feature]>>) -> Result<usiz
     Ok(feature_count)
 }
 
+#[cfg(feature = "train")]
 pub fn train(
     problem: &Problem<'_, impl AsRef<[Feature]>>,
     parameters: &Parameters<'_>,
@@ -264,6 +291,7 @@ pub fn train(
 }
 
 /// Trains a model and delivers solver messages as borrowed formatting arguments.
+#[cfg(feature = "train")]
 pub fn train_with_diagnostics(
     problem: &Problem<'_, impl AsRef<[Feature]>>,
     parameters: &Parameters<'_>,
@@ -292,6 +320,7 @@ pub fn train_with_diagnostics(
     )
 }
 
+#[cfg(feature = "train")]
 fn train_examples<'a>(
     examples: impl Iterator<Item = Example<'a>> + Clone,
     feature_count: usize,
@@ -424,6 +453,7 @@ fn train_examples<'a>(
     })
 }
 
+#[cfg(feature = "train")]
 fn train_binary(
     examples: &[Example<'_>],
     weights: &mut [f64],
@@ -489,6 +519,7 @@ fn train_binary(
     Ok(())
 }
 
+#[cfg(feature = "train")]
 pub fn cross_validate(
     problem: &Problem<'_, impl AsRef<[Feature]>>,
     parameters: &Parameters<'_>,
@@ -499,6 +530,7 @@ pub fn cross_validate(
 }
 
 /// Cross-validates a model and delivers solver messages as borrowed formatting arguments.
+#[cfg(feature = "train")]
 pub fn cross_validate_with_diagnostics(
     problem: &Problem<'_, impl AsRef<[Feature]>>,
     parameters: &Parameters<'_>,
@@ -544,21 +576,23 @@ pub fn cross_validate_with_diagnostics(
             &mut report,
         )?;
         for &i in &perm[start..end] {
-            ret[i] = model.predict(example(i).features).unwrap_or_default();
+            ret[i] = model.predict_label(example(i).features).unwrap_or_default();
         }
     }
     Ok(ret)
 }
 
 impl Model {
-    pub fn supports_probabilities(&self) -> bool {
-        matches!(self.solver, L2_LOGISTIC | L1_LOGISTIC | DUAL_L2_LOGISTIC)
-    }
-
     fn weight_columns(&self) -> Option<NonZeroUsize> {
         NonZeroUsize::new(self.labels.len()).map(|classes| weight_columns(classes, self.solver))
     }
 
+    #[cfg(feature = "predict")]
+    pub fn supports_probabilities(&self) -> bool {
+        matches!(self.solver, L2_LOGISTIC | L1_LOGISTIC | DUAL_L2_LOGISTIC)
+    }
+
+    #[cfg(feature = "predict")]
     fn decision_values(&self, features: &[Feature]) -> Option<(ClassLabel, Vec<f64>)> {
         let columns = self.weight_columns()?.get();
         let mut scores = vec![0.0; columns];
@@ -584,12 +618,19 @@ impl Model {
         Some((*self.labels.get(class)?, scores))
     }
 
+    #[cfg(feature = "predict")]
     pub fn predict_values(&self, features: &[Feature]) -> Option<(ClassLabel, Vec<DecisionValue>)> {
         let (label, scores) = self.decision_values(features)?;
         Some((label, scores.into_iter().map(DecisionValue::new).collect()))
     }
 
+    #[cfg(feature = "predict")]
     pub fn predict(&self, features: &[Feature]) -> Option<ClassLabel> {
+        self.predict_label(features)
+    }
+
+    #[cfg(any(feature = "train", feature = "predict"))]
+    fn predict_label(&self, features: &[Feature]) -> Option<ClassLabel> {
         let columns = self.weight_columns()?.get();
         let rows = self.weights.chunks_exact(columns);
         let score = |column: usize| {
@@ -616,6 +657,7 @@ impl Model {
         self.labels.get(best.0).copied()
     }
 
+    #[cfg(feature = "predict")]
     pub fn predict_probabilities(
         &self,
         features: &[Feature],
@@ -647,6 +689,7 @@ fn weight_columns(classes: NonZeroUsize, solver: Solver) -> NonZeroUsize {
     }
 }
 
+#[cfg(feature = "train")]
 fn allocate_weights(count: usize) -> Result<Vec<f64>, Error> {
     let mut weights = Vec::new();
     weights
@@ -656,10 +699,11 @@ fn allocate_weights(count: usize) -> Result<Vec<f64>, Error> {
     Ok(weights)
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(feature = "train", feature = "predict")))]
 mod tests {
     use super::*;
 
+    #[cfg(feature = "train")]
     #[test]
     fn rejects_non_finite_training_parameters() {
         let mut parameters = Parameters {
@@ -681,6 +725,7 @@ mod tests {
         assert_eq!(check_parameters(&parameters), Ok(()));
     }
 
+    #[cfg(feature = "train")]
     #[test]
     fn generates_the_glibc_rand_sequence() {
         let values = [
@@ -699,6 +744,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "predict")]
     #[test]
     fn two_class_crammer_singer_prediction_compares_both_scores() {
         let model = Model {
@@ -722,6 +768,7 @@ mod tests {
         assert_eq!(model.predict(&features), Some(ClassLabel::new(8)));
     }
 
+    #[cfg(feature = "train")]
     #[test]
     fn trains_borrowed_rows_with_capturing_and_zero_sized_diagnostics() {
         use std::fmt::Write as _;
@@ -752,7 +799,7 @@ mod tests {
         .unwrap();
         assert!(messages.contains("iter"));
         for (example, label) in examples.into_iter().zip(labels) {
-            assert_eq!(model.predict(example), Some(label));
+            assert_eq!(model.predict_label(example), Some(label));
         }
 
         let silent = |_: fmt::Arguments<'_>| {};

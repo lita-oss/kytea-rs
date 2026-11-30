@@ -1,15 +1,29 @@
+#![cfg_attr(docsrs, feature(doc_cfg))]
+
 //! KyTea text analysis and model training, including its bundled LIBLINEAR solvers.
+//!
+//! # Cargo features
+//!
+//! - `train` enables model training and the `train-kytea` binary.
+//! - `predict` enables segmentation, tagging, and the `kytea` binary.
+//!
+//! Both features are enabled by default. Set `default-features = false` on the
+//! dependency to opt out, then list any features you need under `features`.
+//! Corpus handling and model I/O are available with either or both disabled.
 //!
 //! # Training
 //!
-//! Train from a UTF-8 corpus in [`CorpusFormat::Full`], with one annotated
-//! sentence per line. The corpus supplies the tag labels. Save the trained
-//! model to a byte buffer for later use.
+//! With `train`, train from a UTF-8 corpus in [`CorpusFormat::Full`].
+//! The corpus supplies the tag labels, with one annotated sentence per line.
+//! Save the trained model to a byte buffer for later use.
 //!
 //! ```
 //! use kytea_rs::corpus::Corpus;
 //! use kytea_rs::{CorpusFormat, CorpusOptions, KyTea};
 //!
+//! # #[cfg(not(feature = "train"))]
+//! # fn main() {}
+//! # #[cfg(feature = "train")]
 //! # fn main() -> std::io::Result<()> {
 //! let annotated = "猫/名詞 が/助詞 好き/形状詞\n猫/名詞 が/助詞 見える/動詞";
 //! let mut kytea = KyTea::default();
@@ -30,8 +44,9 @@
 //!
 //! # Prediction
 //!
-//! Load the saved model and use [`Tokenizer::tokenize()`] to segment and tag raw
-//! text. For example, `猫が好き` is written as `猫/名詞 が/助詞 好き/形状詞`.
+//! With `predict`, load the saved model and use `Tokenizer::tokenize()` to
+//! segment and tag raw text. For example, `猫が好き` is written as
+//! `猫/名詞 が/助詞 好き/形状詞`.
 //!
 //! ```
 //! use kytea_rs::corpus::Corpus;
@@ -39,6 +54,7 @@
 //!
 //! use std::io::{self, Write};
 //!
+//! # #[cfg(feature = "predict")]
 //! fn predict(mut model: &[u8], text: &str, mut output: impl Write) -> io::Result<()> {
 //!     let mut kytea = KyTea::default();
 //!     kytea.read_model_from(&mut model)?;
@@ -49,6 +65,9 @@
 //!     let mut corpus = Corpus::new(CorpusFormat::Full, CorpusOptions::default(), strings)?;
 //!     corpus.write_sentence(&mut output, strings, &sentence, Confidence::ZERO)
 //! }
+//! # #[cfg(not(all(feature = "train", feature = "predict")))]
+//! # fn main() {}
+//! # #[cfg(all(feature = "train", feature = "predict"))]
 //! # fn main() -> io::Result<()> {
 //! #     let annotated = "猫/名詞 が/助詞 好き/形状詞\n猫/名詞 が/助詞 見える/動詞";
 //! #     let mut trainer = KyTea::default();
@@ -74,7 +93,9 @@ pub use config::Config;
 pub mod corpus;
 
 mod engine;
-pub use engine::{KyTea, Tokenizer};
+pub use engine::KyTea;
+#[cfg(feature = "predict")]
+pub use engine::Tokenizer;
 
 pub mod linear;
 pub mod model;

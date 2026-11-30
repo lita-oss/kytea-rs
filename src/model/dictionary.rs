@@ -294,6 +294,7 @@ impl<E> Dictionary<E> {
     }
 
     /// Builds a dictionary from ascending keys and moves each key into its entry.
+    #[cfg(feature = "train")]
     pub(crate) fn build_ordered_words(
         input: impl ExactSizeIterator<Item = (Text, E)>,
         num_dicts: DictionaryCount,

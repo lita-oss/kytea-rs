@@ -1,7 +1,12 @@
-use kytea_rs::{Confidence, Config, KyTea, Sentence, StringUtil, TagLevel, Word};
+#[cfg(all(feature = "train", feature = "predict"))]
+use kytea_rs::{Confidence, Config, KyTea, StringUtil, TagLevel};
+use kytea_rs::{Sentence, Word};
 
-use std::io::{self, ErrorKind};
+#[cfg(all(feature = "train", feature = "predict"))]
+use std::io;
+use std::io::ErrorKind;
 
+#[cfg(all(feature = "train", feature = "predict"))]
 fn tagged_word(strings: &mut StringUtil, surface: &str, tag: &str) -> io::Result<Word> {
     let surface = strings.encode_str(surface)?;
     let norm = strings.normalize(&surface)?;
@@ -12,6 +17,7 @@ fn tagged_word(strings: &mut StringUtil, surface: &str, tag: &str) -> io::Result
     Ok(word)
 }
 
+#[cfg(all(feature = "train", feature = "predict"))]
 #[test]
 fn trains_and_predicts_from_caller_built_sentences() -> io::Result<()> {
     let mut config = Config::default();

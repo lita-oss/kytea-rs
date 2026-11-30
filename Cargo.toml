@@ -12,22 +12,34 @@ autobins = false
 exclude = ["/.github/", "/data/", "/dist-workspace.toml"]
 
 [features]
-default = []
+default = ["train", "predict"]
+train = ["dep:clap"]
+predict = ["dep:clap"]
 unquantized = []
 
 [[bin]]
 name = "kytea"
 path = "src/bin/kytea.rs"
+required-features = ["predict"]
 
 [[bin]]
 name = "train-kytea"
 path = "src/bin/train_kytea.rs"
+required-features = ["train"]
+
+[[example]]
+name = "api_example"
+required-features = ["predict"]
+
+[[example]]
+name = "parallel_tokenization"
+required-features = ["predict"]
 
 [lints.rust]
 unsafe_code = "forbid"
 
 [dependencies]
-clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
+clap = { version = "4.6", optional = true, default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 
 # The profile that 'dist' will build with
 [profile.dist]

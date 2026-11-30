@@ -187,6 +187,7 @@ mod tests {
     fn reads_model_with_one_class_and_no_features() {
         let contents = b"solver_type L2R_LR\nnr_class 1\nlabel 0\nnr_feature 0\nbias -1\nw\n";
         let model = Model::read(contents.as_slice()).unwrap();
+        #[cfg(feature = "predict")]
         assert_eq!(model.predict(&[]), Some(ClassLabel::new(0)));
         assert!(model.weights.is_empty());
 

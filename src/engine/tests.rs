@@ -6,16 +6,18 @@ use crate::model::{FeatureLookup, FeatureWeight, WeightMultiplier};
 use crate::{ClassLabel, Confidence, TagCount};
 
 use std::collections::BTreeMap;
-use std::env;
-use std::fs;
-use std::io::Cursor;
-use std::path::PathBuf;
-use std::process;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
+#[cfg(feature = "train")]
 #[test]
 fn trains_and_reloads_binary_and_text_models() -> io::Result<()> {
+    use std::env;
+    use std::fs;
+    use std::io::Cursor;
+    use std::path::PathBuf;
+    use std::process;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     struct Scratch(PathBuf);
 
     impl Drop for Scratch {

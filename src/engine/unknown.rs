@@ -1,18 +1,25 @@
+#[cfg(feature = "predict")]
 use super::descending_score;
 
-use crate::model::{
-    Dictionary, DictionaryCount, LanguageModel, LanguageModelOrder, ModelData, ModelEntry,
-    ProbEntry, TranslationWeight,
-};
-use crate::{
-    CharacterId, Confidence, Config, DebugLevel, StringUtil, Tag, TagLevel, TagText, Text,
-    WordAnalysis, invalid_data,
-};
+#[cfg(feature = "predict")]
+use crate::model::ModelData;
+#[cfg(feature = "train")]
+use crate::model::ModelEntry;
+use crate::model::{Dictionary, LanguageModel, ProbEntry};
+#[cfg(any(feature = "train", test))]
+use crate::model::{DictionaryCount, LanguageModelOrder, TranslationWeight};
+use crate::{CharacterId, Config, TagLevel, Text};
+#[cfg(feature = "predict")]
+use crate::{Confidence, StringUtil, Tag, TagText, WordAnalysis};
+#[cfg(feature = "train")]
+use crate::{DebugLevel, invalid_data};
 
+#[cfg(any(feature = "train", test))]
 use std::collections::BTreeMap;
 use std::io;
 use std::iter;
 
+#[cfg(feature = "predict")]
 pub(super) fn estimate(
     config: &Config,
     data: &ModelData,
@@ -54,12 +61,14 @@ pub(super) fn estimate(
     Ok(())
 }
 
+#[cfg(feature = "predict")]
 #[derive(Clone, Copy)]
 struct PathIndex {
     end: usize,
     index: usize,
 }
 
+#[cfg(feature = "predict")]
 #[derive(Clone, Copy)]
 struct Hypothesis<'a> {
     parent: Option<PathIndex>,
@@ -68,6 +77,7 @@ struct Hypothesis<'a> {
     sequence: usize,
 }
 
+#[cfg(feature = "predict")]
 impl<'a> Hypothesis<'a> {
     fn reversed(self, stacks: &'a [Vec<Self>]) -> impl Iterator<Item = CharacterId> + 'a {
         iter::successors(Some(self), |path| {
@@ -78,6 +88,7 @@ impl<'a> Hypothesis<'a> {
     }
 }
 
+#[cfg(feature = "predict")]
 fn generate_candidates(
     dictionary: &Dictionary<ProbEntry>,
     language: &LanguageModel,
@@ -198,6 +209,7 @@ fn generate_candidates(
     }));
 }
 
+#[cfg(feature = "train")]
 pub(super) fn train(
     config: &Config,
     dictionary: &Dictionary<ModelEntry>,
@@ -334,18 +346,21 @@ pub(super) fn train(
     Ok(Some(language))
 }
 
+#[cfg(feature = "train")]
 #[derive(Clone, Copy)]
 struct AlignmentPoint {
     surface: usize,
     pronunciation: usize,
 }
 
+#[cfg(feature = "train")]
 #[derive(Clone, Copy)]
 struct Alignment {
     point: AlignmentPoint,
     parent: Option<usize>,
 }
 
+#[cfg(feature = "train")]
 #[derive(Default)]
 struct Aligner {
     layers: Vec<std::ops::Range<usize>>,
@@ -354,6 +369,7 @@ struct Aligner {
     points: Vec<AlignmentPoint>,
 }
 
+#[cfg(feature = "train")]
 impl Aligner {
     fn align(
         &mut self,
@@ -431,9 +447,11 @@ impl Aligner {
     }
 }
 
+#[cfg(feature = "train")]
 #[derive(Clone, Copy, Default)]
 struct OccurrenceCount(u32);
 
+#[cfg(feature = "train")]
 impl OccurrenceCount {
     const fn new(value: u32) -> Self {
         Self(value)
@@ -448,12 +466,14 @@ impl OccurrenceCount {
     }
 }
 
+#[cfg(feature = "train")]
 #[derive(Clone, Copy, Default)]
 struct TagCounts {
     distinct: OccurrenceCount,
     total: OccurrenceCount,
 }
 
+#[cfg(feature = "train")]
 fn collect_counts(counts: &mut Vec<OccurrenceCount>, length: usize) {
     counts.resize(counts.len().max(length), OccurrenceCount::new(0));
     for count in counts.iter_mut().take(length) {
@@ -461,8 +481,10 @@ fn collect_counts(counts: &mut Vec<OccurrenceCount>, length: usize) {
     }
 }
 
+#[cfg(feature = "train")]
 struct Concentration(f64);
 
+#[cfg(feature = "train")]
 impl Concentration {
     const fn new(value: f64) -> Self {
         Self(value)
@@ -473,6 +495,7 @@ impl Concentration {
     }
 }
 
+#[cfg(feature = "train")]
 fn fit_alpha(
     config: &Config,
     numerator: &[OccurrenceCount],
@@ -537,6 +560,7 @@ mod tests {
         (word, entry)
     }
 
+    #[cfg(feature = "predict")]
     #[test]
     fn pronunciation_beam_keeps_the_first_tied_prefix() {
         let entries = BTreeMap::from([
@@ -569,6 +593,7 @@ mod tests {
         assert!((total - 1.0).abs() < 1e-12);
     }
 
+    #[cfg(feature = "predict")]
     #[test]
     fn compatible_subword_paths_contribute_to_one_pronunciation() -> io::Result<()> {
         let entries = BTreeMap::from([
@@ -604,6 +629,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "train")]
     #[test]
     fn training_has_finite_probability_for_a_unique_pronunciation() -> io::Result<()> {
         let word = text(&[1]);

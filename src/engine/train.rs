@@ -1,5 +1,7 @@
 use super::features::{Examples, TrainingFeatures, Vocabulary};
-use super::{KyTea, corpus_options, dictionary_tags, open_input, tag_count, unknown};
+use super::{
+    KyTea, corpus_options, dictionary_tags, feature_prefixes, open_input, tag_count, unknown,
+};
 
 use crate::corpus::{Corpus, CorpusFormat};
 use crate::linear::Random;
@@ -8,7 +10,7 @@ use crate::model::{
 };
 use crate::{
     CharacterId, ClassLabel, Confidence, Config, DebugLevel, FeatureId, ModelFormat, NgramOrder,
-    NgramWindow, Sentence, StringUtil, TagCount, TagLevel, Text, invalid_data,
+    Sentence, StringUtil, TagCount, TagLevel, Text, invalid_data,
 };
 
 use std::cell::RefCell;
@@ -65,7 +67,7 @@ impl KyTea {
     ///
     /// ```
     /// use kytea_rs::corpus::Corpus;
-    /// use kytea_rs::{CorpusFormat, CorpusOptions, KyTea, TagLevel};
+    /// use kytea_rs::{CorpusFormat, CorpusOptions, KyTea};
     ///
     /// # fn main() -> std::io::Result<()> {
     /// let mut kytea = KyTea::default();
@@ -78,11 +80,7 @@ impl KyTea {
     /// }
     ///
     /// kytea.train_from_sentences(&sentences)?;
-    /// let mut tokenizer = kytea.tokenizer();
-    /// let prediction = tokenizer.tokenize("猫が好き")?;
-    /// let word = prediction.words().next().unwrap();
-    /// let (tag, _) = word.analysis.tag(TagLevel::FIRST).unwrap();
-    /// assert_eq!(tokenizer.strings().decode(tag)?, "名詞".as_bytes());
+    /// assert!(kytea.segmenter().is_some());
     /// # Ok(())
     /// # }
     /// ```
@@ -769,28 +767,6 @@ fn report_lines(config: &Config, lines: LineCount, unit: &str) {
             eprintln!(" WARNING - empty training data specified.");
         }
     }
-}
-
-pub(super) fn feature_prefixes(
-    config: &Config,
-    strings: &mut StringUtil,
-) -> io::Result<(Vec<Text>, Vec<Text>)> {
-    fn prefixes(
-        strings: &mut StringUtil,
-        name: char,
-        window: NgramWindow,
-    ) -> io::Result<Vec<Text>> {
-        let window = i16::from(window.get());
-        // A byte-sized window keeps its signed endpoints within i16.
-        (1 - window..=window)
-            .map(|offset| strings.encode(format!("{name}{offset}").as_bytes()))
-            .collect()
-    }
-
-    Ok((
-        prefixes(strings, 'X', config.char_window)?,
-        prefixes(strings, 'T', config.type_window)?,
-    ))
 }
 
 fn boundary_dictionary_features(

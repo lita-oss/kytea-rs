@@ -3,17 +3,21 @@ use super::{
     WeightMultiplier, invalid,
 };
 
+#[cfg(feature = "predict")]
+use crate::Confidence;
+use crate::linear::{self, Bias, Solver};
+#[cfg(feature = "train")]
 use crate::linear::{
-    self, Bias, Cost, Feature, FeatureCount, FeatureIndex, FeatureValue, Parameters, Problem,
-    Random, Solver, Tolerance,
+    Cost, Feature, FeatureCount, FeatureIndex, FeatureValue, Parameters, Problem, Random, Tolerance,
 };
 use crate::text::{StringUtil, Text, write_decimal};
-use crate::{CharacterId, ClassLabel, Confidence, DictionaryOrder, FeatureId, NgramWindow};
+use crate::{CharacterId, ClassLabel, DictionaryOrder, FeatureId, NgramWindow};
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasher as _;
 use std::io::{self, Write};
+#[cfg(feature = "train")]
 use std::mem;
 
 /// Linear classifier for segmentation or tagging.
@@ -27,6 +31,7 @@ pub struct Classifier(Box<ClassifierData>);
 struct ClassifierData {
     ids: FeatureIds,
     names: FeatureNames,
+    #[cfg(feature = "train")]
     old_names: Option<FeatureNames>,
     labels: Vec<ClassLabel>,
     weights: Vec<FeatureWeight>,
@@ -99,6 +104,7 @@ impl FeatureIds {
         }
     }
 
+    #[cfg(feature = "train")]
     fn clear(&mut self) {
         self.heads.clear();
         self.collisions.clear();
@@ -110,6 +116,7 @@ impl Default for Classifier {
         Self(Box::new(ClassifierData {
             ids: FeatureIds::default(),
             names: FeatureNames::default(),
+            #[cfg(feature = "train")]
             old_names: None,
             labels: Vec::new(),
             weights: Vec::new(),
@@ -141,10 +148,12 @@ impl Classifier {
     }
 
     /// Returns the feature names from before training pruned zero-weight features.
+    #[cfg(feature = "train")]
     pub fn old_feature_names(&self) -> impl ExactSizeIterator<Item = &[CharacterId]> {
         FeatureNames::iter(self.0.old_names.as_ref())
     }
 
+    #[cfg(feature = "train")]
     pub(crate) fn clear_old_feature_names(&mut self) {
         self.0.old_names = None;
     }
@@ -308,6 +317,7 @@ impl Classifier {
             .copied()
     }
 
+    #[cfg(feature = "predict")]
     pub fn classify(&self, features: &[FeatureId]) -> Vec<(ClassLabel, Confidence)> {
         fn sigmoid(value: f64) -> f64 {
             1.0 / (1.0 + (-value).exp())
@@ -466,6 +476,7 @@ impl Classifier {
     }
 
     // The arguments expose the independent options accepted by the original classifier.
+    #[cfg(feature = "train")]
     #[allow(clippy::too_many_arguments)]
     pub fn train(
         &mut self,
@@ -516,12 +527,13 @@ impl Classifier {
     ///     &mut Random::default(),
     /// )?;
     ///
-    /// for (name, label) in names.iter().zip(labels) {
-    ///     let id = classifier.find_feature(name).unwrap();
-    ///     assert_eq!(classifier.classify(&[id])[0].0, label);
+    /// assert_eq!(classifier.labels(), &labels);
+    /// for name in &names {
+    ///     assert!(classifier.find_feature(name).is_some());
     /// }
     /// # Ok::<(), std::io::Error>(())
     /// ```
+    #[cfg(feature = "train")]
     #[allow(clippy::too_many_arguments)]
     pub fn train_rows<'a>(
         &mut self,
@@ -1051,6 +1063,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "train")]
     #[test]
     fn rejects_oversized_training_row_count_before_allocating() {
         let mut classifier = Classifier::default();
@@ -1073,6 +1086,7 @@ mod tests {
         );
     }
 
+    #[cfg(all(feature = "train", feature = "predict"))]
     #[test]
     fn trains_a_binary_crammer_singer_classifier_without_weight_wraparound() -> io::Result<()> {
         let mut classifier = Classifier::default();
