@@ -325,10 +325,16 @@ impl Classifier {
 
         let decision = |class| {
             let mut total = FeatureScore::ZERO;
-            if self.0.bias.get() > 0.0
+            let mut scaled_bias = 0.0;
+            let bias = self.0.bias.get();
+            if bias > 0.0
                 && let Some(weight) = self.weight(self.feature_count(), class)
             {
-                total = total.add_weight(weight);
+                if bias == 1.0 {
+                    total = total.add_weight(weight);
+                } else {
+                    scaled_bias = FeatureScore::from(weight).as_f64() * bias;
+                }
             }
             for &feature in features {
                 if let Some(weight) =
@@ -337,7 +343,7 @@ impl Classifier {
                     total = total.add_weight(weight);
                 }
             }
-            total.as_f64()
+            total.as_f64() + scaled_bias
         };
 
         let probabilistic = Self::is_probabilistic(self.0.solver);
@@ -663,6 +669,7 @@ impl Classifier {
         let old_names = mem::take(&mut self.0.names);
         self.0.ids.clear();
         self.0.weights.clear();
+        self.set_add_features(true);
         let mut rows = trained.weights.chunks_exact(weight_count);
 
         for (feature, weights) in FeatureNames::iter(Some(&old_names)).skip(1).zip(&mut rows) {
@@ -824,7 +831,7 @@ impl Classifier {
             let max_length = max_length.get();
             for dict in 0..num_dicts.get() {
                 for length in 1..=max_length {
-                    for marker in ['R', 'I', 'L'] {
+                    for marker in ['L', 'I', 'R'] {
                         let name = util.encode(format!("D{dict}{marker}{length}").as_bytes())?;
                         let mut weight = FeatureWeight::ZERO;
                         if let Some(id) = self.find_feature(&name).and_then(feature_slot) {
@@ -1042,6 +1049,82 @@ mod tests {
         let lookup = classifier.lookup().unwrap();
         assert!(lookup.biases.is_empty());
         assert!(lookup.char_dict.is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn builds_dictionary_weights_in_boundary_order() -> io::Result<()> {
+        let mut util = StringUtil::new(Encoding::Utf8);
+        let mut classifier = Classifier::default();
+        classifier.set_labels([1, -1].map(ClassLabel::new).into())?;
+        classifier.set_bias(Bias::new(-1.0));
+        for name in [b"D0L1", b"D0I1", b"D0R1"] {
+            classifier.map_feature(&util.encode(name)?);
+        }
+        let weights = [2.0, 3.0, 7.0].map(FeatureWeight::from_float);
+        classifier.0.weights = weights.to_vec();
+
+        classifier.build_lookup(
+            &mut util,
+            NgramWindow::new(0),
+            NgramWindow::new(0),
+            DictionaryCount::new(1),
+            DictionaryOrder::new(1),
+        )?;
+
+        assert_eq!(classifier.lookup().unwrap().dictionary_weights, weights);
+        Ok(())
+    }
+
+    #[cfg(feature = "predict")]
+    #[test]
+    fn classification_scales_the_bias_coefficient() -> io::Result<()> {
+        let mut classifier = Classifier::default();
+        classifier.set_labels([1, -1].map(ClassLabel::new).into())?;
+        let feature = classifier.map_feature(&[CharacterId::new(1)]);
+        classifier.0.weights = [-3.0, 4.0].map(FeatureWeight::from_float).to_vec();
+
+        for (bias, label, margin) in [(0.0, -1, 3.0), (0.5, -1, 1.0), (1.0, 1, 1.0), (2.0, 1, 5.0)]
+        {
+            classifier.set_bias(Bias::new(bias));
+            assert_eq!(
+                classifier.classify(&[feature])[0],
+                (ClassLabel::new(label), Confidence::new(margin)),
+                "bias {bias}"
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "train")]
+    #[test]
+    fn retraining_preserves_names_of_nonzero_features() -> io::Result<()> {
+        let mut classifier = Classifier::default();
+        let name = [CharacterId::new(1)];
+        let mut feature = classifier.map_feature(&name);
+        let labels = [1, -1].map(ClassLabel::new);
+
+        for _ in 0..2 {
+            let positive = [feature];
+            let rows = [positive.as_slice(), &[]];
+            classifier.train_rows(
+                rows.into_iter(),
+                &labels,
+                Bias::new(-1.0),
+                linear::DUAL_L2_SQUARED_HINGE,
+                Tolerance::new(0.001),
+                Cost::new(1.0),
+                &mut Random::default(),
+            )?;
+
+            feature = classifier
+                .find_feature(&name)
+                .expect("nonzero feature name");
+            assert_eq!(
+                classifier.map_feature(&[CharacterId::new(2)]),
+                FeatureId::NONE
+            );
+        }
         Ok(())
     }
 

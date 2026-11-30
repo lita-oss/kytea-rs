@@ -3,8 +3,8 @@ use super::{corpus_options, descending_score, dictionary_tags, tag_count, unknow
 use crate::corpus::Corpus;
 use crate::model::{Classifier, Dictionary, FeatureLookup, FeatureScore, ModelData, ModelEntry};
 use crate::{
-    CharacterId, Confidence, Config, DebugLevel, Sentence, StringUtil, TagCount, TagLevel, TagText,
-    Text, Word, invalid_data,
+    CharacterId, Confidence, Config, DebugLevel, NgramOrder, Sentence, StringUtil, TagCount,
+    TagLevel, TagText, Text, Word, invalid_data,
 };
 
 use std::io::{self, BufRead, Write};
@@ -289,6 +289,8 @@ pub(super) fn tag(
     let types = &scratch.types;
     let scores = &mut scratch.scores;
     let ranked = &mut scratch.ranked;
+    let char_window = NgramOrder::new(config.char_window.get());
+    let type_window = NgramOrder::new(config.type_window.get());
     let global = data
         .global_tags
         .get(level.get())
@@ -330,7 +332,7 @@ pub(super) fn tag(
                     characters,
                     lookup.char_dict.as_ref(),
                     scores,
-                    config.char_order,
+                    char_window,
                     start,
                     end,
                 );
@@ -338,7 +340,7 @@ pub(super) fn tag(
                     types,
                     lookup.type_dict.as_ref(),
                     scores,
-                    config.type_order,
+                    type_window,
                     start,
                     end,
                 );
