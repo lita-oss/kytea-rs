@@ -125,6 +125,45 @@ fn trains_and_reloads_binary_and_text_models() -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "train")]
+#[test]
+fn tagging_uses_the_full_character_and_type_windows() -> io::Result<()> {
+    use crate::NgramOrder;
+
+    for (char_window, type_window) in [(2, 0), (0, 2)] {
+        let mut config = Config::default();
+        config.segment = false;
+        config.input_format = CorpusFormat::Tokenized;
+        config.char_window = NgramWindow::new(char_window);
+        config.type_window = NgramWindow::new(type_window);
+        config.char_order = NgramOrder::new(1);
+        config.type_order = NgramOrder::new(1);
+
+        let mut kytea = KyTea::new(config);
+        let corpus = Corpus::new(
+            CorpusFormat::Full,
+            CorpusOptions::default(),
+            kytea.strings(),
+        )?;
+        let mut reader = corpus.reader("甲 左 中/A\nあ 左 中/B\n".as_bytes());
+        let mut sentences = Vec::new();
+        while let Some(sentence) = reader.read_sentence(kytea.strings())? {
+            sentences.push(sentence);
+        }
+        kytea.train_from_sentences(&sentences)?;
+
+        let mut output = Vec::new();
+        kytea.analyze_corpus(&mut "甲 左 中\nあ 左 中\n".as_bytes(), &mut output)?;
+
+        assert_eq!(
+            output,
+            "甲/UNK 左/UNK 中/A\nあ/UNK 左/UNK 中/B\n".as_bytes(),
+            "character window {char_window}, type window {type_window}"
+        );
+    }
+    Ok(())
+}
+
 fn model_for_normalized_dictionary_lookup() -> io::Result<KyTea> {
     let mut config = Config::default();
     config.segment = false;

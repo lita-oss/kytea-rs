@@ -325,7 +325,11 @@ impl KyTea {
                     pivot,
                 );
                 row.add_boundary_ngrams(&types, &type_prefixes, self.config.type_order, pivot);
-                examples.finish_row(ClassLabel::new(if confidence.get() > 1.0 { 1 } else { -1 }));
+                examples.finish_row(ClassLabel::new(if confidence > Confidence::ZERO {
+                    1
+                } else {
+                    -1
+                }));
             }
         }
         if self.config.debug >= DebugLevel::PROGRESS {
@@ -959,6 +963,26 @@ fn concatenate_into(result: &mut Text, prefix: &[CharacterId], text: &[Character
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trains_probability_boundaries_using_their_signs() -> io::Result<()> {
+        let mut kytea = KyTea::default();
+        let corpus = Corpus::new(
+            CorpusFormat::Probability,
+            Default::default(),
+            kytea.strings(),
+        )?;
+        let sentence = corpus
+            .read_sentence(&mut "甲 乙丙\n0.9 0.8\n".as_bytes(), kytea.strings())?
+            .expect("probability sentence");
+
+        kytea.train_from_sentences(&[sentence])?;
+
+        let mut labels = kytea.segmenter().expect("segmenter").labels().to_vec();
+        labels.sort_unstable_by_key(|label| label.get());
+        assert_eq!(labels, [-1, 1].map(ClassLabel::new));
+        Ok(())
+    }
 
     #[test]
     fn boundary_dictionary_masks_keep_features_unique_in_each_row() -> io::Result<()> {
