@@ -602,45 +602,65 @@ mod tests {
 
     #[test]
     fn loaded_index_can_be_written_without_named_weights() -> io::Result<()> {
-        let config = Config::default();
-        let mut strings = StringUtil::new(Encoding::Utf8);
-        let mut classifier = Classifier::default();
-        classifier.set_class_count(2)?;
-        classifier.set_label(0, ClassLabel::new(1))?;
-        classifier.set_label(1, ClassLabel::new(-1))?;
-        let word = strings.encode(b"abc")?;
-        let dictionary = Dictionary::build(
-            [(word.clone(), 0..2)].into_iter().collect(),
-            DictionaryCount::default(),
-        )?;
-        let weights = [12.0, 34.0].map(FeatureWeight::from_float);
-        classifier.set_lookup(Some(FeatureLookup {
-            char_dict: Some(WeightDictionary::new(dictionary, weights.to_vec())),
-            biases: vec![FeatureWeight::from_float(42.0)],
-            ..FeatureLookup::default()
-        }));
+        #[cfg(not(feature = "unquantized"))]
+        let (bytes, word, weights, bias) = (
+            include_bytes!("../../../tests/models/kytea-rs/model.bin").as_slice(),
+            "す",
+            &[0.0, 0.0, 0.0, 0.0, -4327.0, -11486.0, 21648.0, 25053.0][..],
+            2415.0,
+        );
+        #[cfg(feature = "unquantized")]
+        let model = {
+            let mut strings = StringUtil::new(Encoding::Utf8);
+            let mut classifier = Classifier::default();
+            classifier.set_class_count(2)?;
+            classifier.set_label(0, ClassLabel::new(1))?;
+            classifier.set_label(1, ClassLabel::new(-1))?;
+            let word = strings.encode_str("abc")?;
+            let dictionary = Dictionary::build(
+                [(word, 0..2)].into_iter().collect(),
+                DictionaryCount::default(),
+            )?;
+            classifier.set_lookup(Some(FeatureLookup {
+                char_dict: Some(WeightDictionary::new(
+                    dictionary,
+                    [12.0, 34.0].map(FeatureWeight::from_float).into(),
+                )),
+                biases: vec![FeatureWeight::from_float(42.0)],
+                ..FeatureLookup::default()
+            }));
 
-        let before = ModelData {
-            segmenter: Some(classifier),
-            ..ModelData::default()
+            let before = ModelData {
+                segmenter: Some(classifier),
+                ..ModelData::default()
+            };
+            let mut bytes = Vec::new();
+            before.write(&mut bytes, &Config::default(), &mut strings)?;
+            bytes
         };
-        let mut bytes = Vec::new();
-        before.write(&mut bytes, &config, &mut strings)?;
+        #[cfg(feature = "unquantized")]
+        let (bytes, word, weights, bias) = (model.as_slice(), "abc", &[12.0, 34.0][..], 42.0);
 
-        let mut loaded_config = config.clone();
-        let mut after =
-            ModelData::read(&mut Cursor::new(&bytes), &mut loaded_config, &mut strings)?;
-        assert_eq!(loaded_config.bias, Bias::new(1.0));
+        let mut config = Config::default();
+        let mut strings = StringUtil::new(Encoding::Utf8);
+        let mut after = ModelData::read(&mut Cursor::new(bytes), &mut config, &mut strings)?;
+        assert_eq!(config.bias, Bias::new(1.0));
+        let word = strings.encode_str(word)?;
         let classifier = after.segmenter.as_mut().expect("segmentation model");
         classifier.build_lookup(
             &mut strings,
-            NgramWindow::new(3),
-            NgramWindow::new(3),
+            config.char_window,
+            config.type_window,
             DictionaryCount::default(),
-            DictionaryOrder::new(4),
+            config.dictionary_order,
         )?;
         let lookup = classifier.lookup().expect("lookup");
-        assert_eq!(lookup.biases, [FeatureWeight::from_float(42.0)]);
+        assert_eq!(lookup.biases, [FeatureWeight::from_float(bias)]);
+        let weights: Vec<_> = weights
+            .iter()
+            .copied()
+            .map(FeatureWeight::from_float)
+            .collect();
         assert_eq!(
             lookup
                 .char_dict

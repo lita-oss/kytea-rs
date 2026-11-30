@@ -1,6 +1,8 @@
 //! Tokenizes three sentences on OS threads that share one KyTea model.
 //!
-//! Run with `cargo run --release --example parallel_tokenization -- data/model.bin`.
+//! Run with `cargo run --release --example parallel_tokenization` to use
+//! `tests/models/kytea-rs/model.bin`.
+//! With `unquantized`, pass a compatible model path after `--` or set `KYTEA_MODEL`.
 
 use kytea_rs::{Config, KyTea};
 
@@ -11,17 +13,23 @@ use std::thread;
 
 fn main() -> io::Result<()> {
     let mut config = Config::default();
-    let path = env::args_os()
-        .nth(1)
-        .map_or_else(|| config.model_path().to_owned(), PathBuf::from);
+    let path = match env::args_os().nth(1) {
+        Some(path) => PathBuf::from(path),
+        #[cfg(not(feature = "unquantized"))]
+        None if env::var_os("KYTEA_MODEL").is_none() => PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/models/kytea-rs/model.bin",
+        )),
+        None => config.model_path().to_owned(),
+    };
     let mut kytea = KyTea::new(config);
     kytea.read_model(path)?;
 
     let kytea = &kytea;
     let inputs = [
-        "これはテストです。",
-        "猫が窓辺で眠っています。",
-        "東京で電車に乗ります。",
+        "すもももももももものうち．",
+        "すももももものうち．",
+        "もものうち．",
     ];
 
     let results = thread::scope(|scope| {

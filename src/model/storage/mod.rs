@@ -130,6 +130,53 @@ mod tests {
     use crate::model::{LanguageModel, LanguageModelOrder};
     use crate::{Encoding, NgramWindow, TagCount};
 
+    #[cfg(not(feature = "unquantized"))]
+    #[test]
+    fn reads_models_from_both_implementations() -> io::Result<()> {
+        use std::fs::File;
+        use std::io::BufReader;
+        use std::path::Path;
+
+        let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models");
+        for producer in ["kytea", "kytea-rs"] {
+            for file in ["model.bin", "model.txt"] {
+                let path = models.join(producer).join(file);
+                let mut input = BufReader::new(File::open(&path)?);
+                let mut config = Config::default();
+                let mut strings = StringUtil::new(Encoding::Utf8);
+                let model = ModelData::read(&mut input, &mut config, &mut strings)
+                    .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+
+                assert_eq!(
+                    config.char_window,
+                    NgramWindow::new(4),
+                    "{}",
+                    path.display()
+                );
+                assert_eq!(config.num_tags, TagCount::new(2), "{}", path.display());
+                assert!(model.segmenter.is_some(), "{}", path.display());
+
+                let word = strings.encode_str("すもも")?;
+                let entry = model
+                    .dictionary
+                    .as_ref()
+                    .and_then(|dict| dict.find(&word))
+                    .unwrap_or_else(|| panic!("{}: missing すもも", path.display()));
+                let [pos, reading] = entry.levels() else {
+                    panic!("{}: expected two tag levels", path.display());
+                };
+                assert_eq!(
+                    pos.tags,
+                    [strings.encode_str("名詞")?],
+                    "{}",
+                    path.display()
+                );
+                assert_eq!(reading.tags, [word], "{}", path.display());
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn rejects_ngram_settings_outside_the_legacy_storage_range() {
         for format in [ModelFormat::BINARY, ModelFormat::TEXT] {
@@ -213,16 +260,31 @@ mod tests {
     #[test]
     fn rejects_invalid_utf8_in_model_text() {
         let header = format!("KyTea {VERSION} T utf8");
-        for body in [
-            &b" \x82\xa0\n"[..],
-            &b"\n-numtags 0\n\ncharacters\nKTHRDO\n\x82\xa0\n"[..],
-        ] {
-            let model = [header.as_bytes(), body].concat();
-            let mut input = model.as_slice();
+        let invalid_header = [header.as_bytes(), b" \x82\xa0\n"].concat();
+        #[cfg(not(feature = "unquantized"))]
+        let invalid_body = {
+            let mut model = include_bytes!("../../../tests/models/kytea/model.txt").to_vec();
+            let field = b"solver_type L2R_L2LOSS_SVC_DUAL";
+            let start = model
+                .windows(field.len())
+                .position(|bytes| bytes == field)
+                .expect("model contains the segmentation classifier solver");
+            let value = start + b"solver_type ".len();
+            model[value..value + 2].copy_from_slice(b"\x82\xa0");
+            model
+        };
+        #[cfg(feature = "unquantized")]
+        let invalid_body = [
+            header.as_bytes(),
+            b"\n-numtags 0\n\ncharacters\nKTHRDO\n\x82\xa0\n",
+        ]
+        .concat();
+
+        for model in [&invalid_header, &invalid_body] {
             let mut config = Config::default();
             let mut util = StringUtil::new(Encoding::Utf8);
 
-            let error = ModelData::read(&mut input, &mut config, &mut util)
+            let error = ModelData::read(&mut model.as_slice(), &mut config, &mut util)
                 .expect_err("invalid model text was accepted");
             assert_eq!(error.kind(), io::ErrorKind::InvalidData);
             assert!(error.to_string().contains("UTF-8"), "{error}");
@@ -233,14 +295,20 @@ mod tests {
     fn rejects_invalid_utf8_binary_character_map() {
         let mut config = Config::default();
         let mut util = StringUtil::new(Encoding::Utf8);
-        let mut model = Vec::new();
-        ModelData::default()
-            .write(&mut model, &config, &mut util)
-            .unwrap();
+        #[cfg(not(feature = "unquantized"))]
+        let mut model = include_bytes!("../../../tests/models/kytea/model.bin").to_vec();
+        #[cfg(feature = "unquantized")]
+        let mut model = {
+            let mut model = Vec::new();
+            ModelData::default()
+                .write(&mut model, &config, &mut util)
+                .unwrap();
+            model
+        };
 
         let start = model
             .windows(7)
-            .position(|bytes| bytes == b"KTHRDO\0")
+            .position(|bytes| matches!(bytes, b"KTHRDO\0" | b"KTHRDO "))
             .expect("model contains the reserved character map");
         model[start..start + 2].copy_from_slice(b"\x82\xa0");
 

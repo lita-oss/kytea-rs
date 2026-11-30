@@ -11,6 +11,8 @@ use std::thread;
 #[cfg(feature = "train")]
 #[test]
 fn trains_and_reloads_binary_and_text_models() -> io::Result<()> {
+    use crate::NgramWindow;
+
     use std::env;
     use std::fs;
     use std::io::Cursor;
@@ -36,15 +38,7 @@ fn trains_and_reloads_binary_and_text_models() -> io::Result<()> {
     fs::create_dir(&directory)?;
     let directory = Scratch(directory);
 
-    let training = directory.0.join("training.txt");
-    fs::write(
-        &training,
-        concat!(
-            "猫/名詞 が/助詞 好き/形状詞\n",
-            "私/代名詞 は/助詞 猫/名詞 が/助詞 好き/形状詞\n",
-            "猫/名詞 が/助詞 見える/動詞\n",
-        ),
-    )?;
+    let training = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/corpus.txt");
     let cache = directory.0.join("features.txt");
     let text_model = directory.0.join("model.txt");
     let binary_model = directory.0.join("model.bin");
@@ -53,6 +47,7 @@ fn trains_and_reloads_binary_and_text_models() -> io::Result<()> {
     config.model = text_model.clone();
     config.model_format = ModelFormat::TEXT;
     config.feature_output = cache.clone();
+    config.char_window = NgramWindow::new(4);
     config.add_corpus(training, CorpusFormat::Full);
     config.mark_global(TagLevel::FIRST);
     let mut trainer = KyTea::new(config);
@@ -63,11 +58,12 @@ fn trains_and_reloads_binary_and_text_models() -> io::Result<()> {
     let mut config = Config::default();
     config.model = binary_model.clone();
     config.feature_input = cache;
+    config.char_window = NgramWindow::new(4);
     config.mark_global(TagLevel::FIRST);
     KyTea::new(config).train()?;
 
-    let input = "猫が好き\n猫が見える\n\n";
-    let expected = "猫/名詞 が/助詞 好き/形状詞\n猫/名詞 が/助詞 見える/動詞\n\n";
+    let input = "すもももももももものうち．\n\n";
+    let expected = concat!(include_str!("../../tests/models/corpus.txt"), "\n");
     for model in [&text_model, &binary_model] {
         let mut config = Config::default();
         config.input_format = CorpusFormat::Raw;
@@ -80,8 +76,17 @@ fn trains_and_reloads_binary_and_text_models() -> io::Result<()> {
         assert_eq!(output, expected.as_bytes(), "{}", model.display());
 
         let mut tokenizer = kytea.tokenizer();
-        let sentence = tokenizer.tokenize("猫が好き")?;
-        let expected = [("猫", "名詞"), ("が", "助詞"), ("好き", "形状詞")];
+        let sentence = tokenizer.tokenize(input.trim_end())?;
+        let expected = [
+            ("すもも", "名詞"),
+            ("も", "助詞"),
+            ("もも", "名詞"),
+            ("も", "助詞"),
+            ("もも", "名詞"),
+            ("の", "助詞"),
+            ("うち", "名詞"),
+            ("．", "補助記号"),
+        ];
         assert_eq!(sentence.word_count(), expected.len());
         for (word, (surface, tag)) in sentence.words().zip(expected) {
             let (name, _) = word
@@ -95,9 +100,11 @@ fn trains_and_reloads_binary_and_text_models() -> io::Result<()> {
             assert_eq!(tokenizer.strings().decode(name)?, tag.as_bytes());
         }
     }
-    let mut config = Config::default();
-    config.input_format = CorpusFormat::Raw;
-    let mut kytea = KyTea::new(config);
+
+    let mut kytea = KyTea::default();
+    #[cfg(not(feature = "unquantized"))]
+    kytea.read_model_from(&mut include_bytes!("../../tests/models/kytea/model.bin").as_slice())?;
+    #[cfg(feature = "unquantized")]
     kytea.read_model(&binary_model)?;
     let mut resaved = Vec::new();
     kytea.write_model_to(&mut resaved)?;
@@ -118,22 +125,7 @@ fn trains_and_reloads_binary_and_text_models() -> io::Result<()> {
     Ok(())
 }
 
-#[test]
-fn tokenizers_share_loaded_model_and_isolate_new_characters() -> io::Result<()> {
-    fn check(kytea: &KyTea, unknown: &str) -> io::Result<CharacterId> {
-        let mut tokenizer = kytea.tokenizer();
-        let id = tokenizer.strings().map_char(unknown.as_bytes())?;
-
-        let input = format!("1 {unknown}\n");
-        let expected = format!("1/名詞 {unknown}/補助記号\n");
-        let mut output = Vec::new();
-        tokenizer.analyze_corpus(&mut input.as_bytes(), &mut output)?;
-
-        assert_eq!(output, expected.as_bytes());
-        assert_eq!(tokenizer.strings().decode(&[id])?, unknown.as_bytes());
-        Ok(id)
-    }
-
+fn model_for_normalized_dictionary_lookup() -> io::Result<KyTea> {
     let mut config = Config::default();
     config.segment = false;
     config.num_tags = TagCount::new(1);
@@ -155,18 +147,65 @@ fn tokenizers_share_loaded_model_and_isolate_new_characters() -> io::Result<()> 
     let mut kytea = KyTea::default();
     kytea.read_model_from(&mut model.as_slice())?;
     kytea.config_mut().input_format = CorpusFormat::Tokenized;
+    Ok(kytea)
+}
+
+#[test]
+fn loaded_model_tags_a_word_using_its_normalized_form() -> io::Result<()> {
+    let kytea = model_for_normalized_dictionary_lookup()?;
+    let mut output = Vec::new();
+    kytea
+        .tokenizer()
+        .analyze_corpus(&mut b"1\n".as_slice(), &mut output)?;
+
+    assert_eq!(output, "1/名詞\n".as_bytes());
+    Ok(())
+}
+
+#[test]
+fn tokenizers_share_loaded_model_and_isolate_new_characters() -> io::Result<()> {
+    #[cfg(not(feature = "unquantized"))]
+    let (mut kytea, known, tagged, unknown_tags) = {
+        let mut kytea = KyTea::default();
+        kytea.config_mut().segment = false;
+        kytea.config_mut().input_format = CorpusFormat::Tokenized;
+        kytea.read_model_from(
+            &mut include_bytes!("../../tests/models/kytea-rs/model.bin").as_slice(),
+        )?;
+        (kytea, "すもも", "すもも/名詞/すもも", "/補助記号/補助記号")
+    };
+    #[cfg(feature = "unquantized")]
+    let (mut kytea, known, tagged, unknown_tags) = (
+        model_for_normalized_dictionary_lookup()?,
+        "1",
+        "1/名詞",
+        "/補助記号",
+    );
     kytea.config_mut().default_tag = "補助記号".as_bytes().to_vec();
 
-    let kytea = &kytea;
+    let check = |unknown: &str| -> io::Result<CharacterId> {
+        let mut tokenizer = kytea.tokenizer();
+        let id = tokenizer.strings().map_char(unknown.as_bytes())?;
+
+        let input = format!("{known} {unknown}\n");
+        let expected = format!("{tagged} {unknown}{unknown_tags}\n");
+        let mut output = Vec::new();
+        tokenizer.analyze_corpus(&mut input.as_bytes(), &mut output)?;
+
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(tokenizer.strings().decode(&[id])?, unknown.as_bytes());
+        Ok(id)
+    };
+
     let (first, second) = thread::scope(|scope| {
-        let first = scope.spawn(|| check(kytea, "😺"));
-        let second = scope.spawn(|| check(kytea, "🦊"));
+        let first = scope.spawn(|| check("😺"));
+        let second = scope.spawn(|| check("🦊"));
         (first.join().unwrap(), second.join().unwrap())
     });
 
     let first = first?;
     assert_eq!(first, second?);
-    assert_eq!(first, check(kytea, "🦉")?);
+    assert_eq!(first, check("🦉")?);
     Ok(())
 }
 

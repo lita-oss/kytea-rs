@@ -3,7 +3,7 @@
 [![crates.io](https://img.shields.io/crates/v/kytea-rs.svg)](https://crates.io/crates/kytea-rs)
 [![docs.rs](https://img.shields.io/docsrs/kytea-rs.svg)](https://docs.rs/kytea-rs)
 
-This project originally started as the Rust port of [KyTea](https://github.com/neubig/kytea).
+This project, KyTea.rs, originally started as the Rust port of [KyTea](https://github.com/neubig/kytea).
 
 # Usage
 
@@ -120,6 +120,24 @@ fn main() {
 ```
 
 For more usage examples and the API reference, see [docs.rs](https://docs.rs/kytea-rs/latest/kytea_rs/).
+
+# Test
+
+We have tests against the minimal models that can parse the sentence `すもももももももものうち．`.
+
+The KyTea models, located at `tests/models/kytea`, were trained as
+
+```sh
+train-kytea -full ./tests/models/corpus.txt -charw 4 -model ./tests/models/kytea/model.bin
+train-kytea -full ./tests/models/corpus.txt -charw 4 -modtext -model ./tests/models/kytea/model.txt
+```
+
+while the KyTea.rs models in `tests/models/kytea-rs` as
+
+```sh
+train-kytea --full ./tests/models/corpus.txt --char-window 4 --model ./tests/models/kytea-rs/model.bin
+train-kytea --full ./tests/models/corpus.txt --char-window 4 --text-model --model ./tests/models/kytea-rs/model.txt
+```
 
 # License
 

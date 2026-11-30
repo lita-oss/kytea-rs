@@ -16,13 +16,6 @@ const KYTEA: &str = env!("CARGO_BIN_EXE_kytea");
 #[cfg(feature = "train")]
 const TRAIN_KYTEA: &str = env!("CARGO_BIN_EXE_train-kytea");
 
-#[cfg(all(feature = "train", feature = "predict"))]
-const TRAINING: &str = concat!(
-    "猫/名詞 が/助詞 好き/形状詞\n",
-    "私/代名詞 は/助詞 猫/名詞 が/助詞 好き/形状詞\n",
-    "猫/名詞 が/助詞 見える/動詞\n",
-);
-
 #[cfg(feature = "predict")]
 struct Scratch(PathBuf);
 
@@ -115,8 +108,11 @@ fn trains_and_analyzes_with_short_and_long_options() -> io::Result<()> {
     let input = directory.0.join("input.txt");
     let output = directory.0.join("output.txt");
 
-    fs::write(&training, TRAINING.trim_end_matches('\n'))?;
-    fs::write(&input, "猫が好き\n\n猫が見える")?;
+    fs::write(&training, include_str!("models/corpus.txt").trim_end())?;
+    fs::write(
+        &input,
+        "すもももももももものうち．\n\nすもももももももものうち．",
+    )?;
 
     let trained = Command::new(TRAIN_KYTEA)
         .arg("-f")
@@ -133,7 +129,7 @@ fn trains_and_analyzes_with_short_and_long_options() -> io::Result<()> {
             "--solver",
             "1",
             "--char-window",
-            "3",
+            "4",
             "--cost",
             "1",
             "--epsilon",
@@ -182,8 +178,46 @@ fn trains_and_analyzes_with_short_and_long_options() -> io::Result<()> {
     assert!(analyzed.stdout.is_empty());
     assert_eq!(
         fs::read_to_string(output)?,
-        "猫/名詞 が/助詞 好き/形状詞\n\n猫/名詞 が/助詞 見える/動詞\n"
+        concat!(
+            include_str!("models/corpus.txt"),
+            "\n",
+            include_str!("models/corpus.txt"),
+        )
     );
+    Ok(())
+}
+
+#[cfg(all(feature = "predict", not(feature = "unquantized")))]
+#[test]
+fn analyzes_with_models_from_both_implementations() -> io::Result<()> {
+    let directory = Scratch::new("model-fixtures")?;
+    let input = directory.0.join("input.txt");
+    fs::write(&input, "すもももももももものうち．")?;
+
+    let models = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/models");
+    for producer in ["kytea", "kytea-rs"] {
+        for file in ["model.bin", "model.txt"] {
+            let model = models.join(producer).join(file);
+            let output = Command::new(KYTEA)
+                .arg("--model")
+                .arg(&model)
+                .arg(&input)
+                .output()?;
+
+            assert!(
+                output.status.success(),
+                "{}: {}",
+                model.display(),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                output.stdout,
+                include_bytes!("models/corpus.txt"),
+                "{}",
+                model.display()
+            );
+        }
+    }
     Ok(())
 }
 
@@ -248,21 +282,29 @@ fn rejects_non_utf8_model_headers_before_reading_payload() -> io::Result<()> {
 #[test]
 fn rejects_legacy_corpus_bytes_in_training_and_analysis() -> io::Result<()> {
     let directory = Scratch::new("corpus-encoding")?;
-    let training = directory.0.join("training.txt");
     let model = directory.0.join("model.bin");
-    fs::write(&training, TRAINING)?;
 
-    let output = Command::new(TRAIN_KYTEA)
-        .args(["--debug", "0", "--full"])
-        .arg(&training)
-        .arg("--model")
-        .arg(&model)
-        .output()?;
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    #[cfg(not(feature = "unquantized"))]
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/models/kytea-rs/model.bin"
+        ),
+        &model,
+    )?;
+    #[cfg(feature = "unquantized")]
+    {
+        let training = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/models/corpus.txt");
+        let output = Command::new(TRAIN_KYTEA)
+            .args(["--debug", "0", "--full", training, "--model"])
+            .arg(&model)
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
     let saved_model = fs::read(&model)?;
 
     let corpus = directory.0.join("invalid.txt");
